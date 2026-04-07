@@ -72,8 +72,12 @@ services:
         failure_action: pause
         order: stop-first
 
+    # The runtime image is distroless (no shell, wget, or curl), so the
+    # healthcheck re-execs the binary itself with --healthcheck. The probe
+    # talks to the local /healthz endpoint on EXTERNAL_DNS_HEALTH_PORT
+    # (default 8080).
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      test: ["CMD", "/usr/local/bin/external-dns-docker", "--healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3

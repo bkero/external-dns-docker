@@ -121,6 +121,7 @@ All flags can also be set via environment variables using the `EXTERNAL_DNS_` pr
 | `--reconcile-backoff-max` | `EXTERNAL_DNS_RECONCILE_BACKOFF_MAX` | `5m` | Maximum backoff duration |
 | `--health-port` | `EXTERNAL_DNS_HEALTH_PORT` | `8080` | Port for `/healthz`, `/readyz`, and `/metrics` (0 = disabled) |
 | `--metrics-path` | `EXTERNAL_DNS_METRICS_PATH` | `/metrics` | HTTP path for Prometheus metrics |
+| `--healthcheck` | — | `false` | One-shot probe of `http://127.0.0.1:<health-port>/healthz`; exits 0/1 (use as Docker `HEALTHCHECK` in distroless images) |
 | `--shutdown-timeout` | `EXTERNAL_DNS_SHUTDOWN_TIMEOUT` | `30s` | Maximum time to wait for graceful shutdown |
 | `--log-level` | `EXTERNAL_DNS_LOG_LEVEL` | `info` | Log level: debug, info, warn, error |
 

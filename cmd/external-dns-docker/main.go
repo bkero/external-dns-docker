@@ -117,6 +117,9 @@ func main() {
 	metricsPath := flag.String("metrics-path",
 		envOr("EXTERNAL_DNS_METRICS_PATH", "/metrics"),
 		"HTTP path for Prometheus metrics endpoint")
+	healthcheckMode := flag.Bool("healthcheck", false,
+		"Probe http://127.0.0.1:<health-port>/healthz once and exit (0 = healthy, 1 = unhealthy). "+
+			"Intended for use as a Docker HEALTHCHECK in distroless images that lack wget/curl.")
 
 	// ---- Shutdown flags ----
 	shutdownTimeout := flag.Duration("shutdown-timeout",
@@ -129,6 +132,15 @@ func main() {
 		"Log level: debug, info, warn, error")
 
 	flag.Parse()
+
+	// ---- Healthcheck probe mode ----
+	//
+	// Runs before any provider/source setup so the probe needs no DNS config and
+	// performs no Docker socket access. Intended for use as a Docker HEALTHCHECK
+	// in distroless images, which have no shell, wget, or curl.
+	if *healthcheckMode {
+		os.Exit(runHealthcheck(*healthPort))
+	}
 
 	log := newLogger(*logLevel)
 
@@ -360,6 +372,37 @@ func startHealthServer(ctx context.Context, port int, metricsPath string, ctrl *
 			log.Error("health server error", "err", err)
 		}
 	}()
+}
+
+// runHealthcheck performs a one-shot HTTP probe against the local health
+// endpoint and returns the process exit code (0 = healthy, 1 = unhealthy).
+// It is invoked when the binary is started with --healthcheck so that the
+// distroless runtime image can serve as its own Docker HEALTHCHECK without
+// needing wget, curl, or a shell.
+func runHealthcheck(port int) int {
+	if port <= 0 {
+		fmt.Fprintln(os.Stderr, "healthcheck: health server is disabled (--health-port=0)")
+		return 1
+	}
+	return doHealthcheck(fmt.Sprintf("http://127.0.0.1:%d/healthz", port))
+}
+
+// doHealthcheck issues a single GET to url with a short timeout and returns
+// 0 if the response status is 200 OK, 1 otherwise. Split from runHealthcheck
+// so it can be unit tested against an httptest server.
+func doHealthcheck(url string) int {
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
+		return 1
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintf(os.Stderr, "healthcheck: unexpected status %d\n", resp.StatusCode)
+		return 1
+	}
+	return 0
 }
 
 // newLogger returns a JSON logger writing to stderr at the given level.

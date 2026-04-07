@@ -3,11 +3,55 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
+
+// ---- doHealthcheck / runHealthcheck ----
+
+func TestDoHealthcheck_OK_ReturnsZero(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	if got := doHealthcheck(srv.URL); got != 0 {
+		t.Errorf("doHealthcheck(200) = %d, want 0", got)
+	}
+}
+
+func TestDoHealthcheck_Non200_ReturnsOne(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	if got := doHealthcheck(srv.URL); got != 1 {
+		t.Errorf("doHealthcheck(503) = %d, want 1", got)
+	}
+}
+
+func TestDoHealthcheck_ConnectionRefused_ReturnsOne(t *testing.T) {
+	// Bind to a port, immediately close it, then probe — guarantees nothing
+	// is listening on that port without racing on a hard-coded number.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+
+	if got := doHealthcheck(url); got != 1 {
+		t.Errorf("doHealthcheck(closed) = %d, want 1", got)
+	}
+}
+
+func TestRunHealthcheck_DisabledPort_ReturnsOne(t *testing.T) {
+	if got := runHealthcheck(0); got != 1 {
+		t.Errorf("runHealthcheck(0) = %d, want 1", got)
+	}
+}
 
 // ---- newLogger ----
 
