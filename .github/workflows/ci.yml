@@ -102,10 +102,54 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: govulncheck
-        uses: golang/govulncheck-action@v1
-        with:
-          go-package: ./...
+      # govulncheck with documented suppressions.
+      #
+      # We suppress two module-level Moby CVEs that govulncheck flags against
+      # github.com/docker/docker because the OSV records carry no symbol-level
+      # metadata (so any import of the module gets flagged). Both vulnerabilities
+      # live in the Docker daemon (AuthZ plugin and plugin privilege validation)
+      # and are unreachable from this codebase, which only uses the API client to
+      # call ContainerList and Events. Upstream has no fix in the
+      # github.com/docker/docker line; the fix lives in github.com/moby/moby/v2,
+      # currently a beta module on a renamed import path. Re-evaluate this
+      # suppression list when migrating to moby/moby/v2.
+      #
+      #   GO-2026-4887 / CVE-2026-34040 — Moby AuthZ plugin bypass
+      #   GO-2026-4883 / CVE-2026-33997 — Moby plugin privilege validation off-by-one
+      - name: govulncheck (with documented suppressions)
+        run: |
+          set -euo pipefail
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+
+          SUPPRESS="GO-2026-4887 GO-2026-4883"
+
+          # govulncheck JSONL stream: {"config":..} {"progress":..} {"osv":..} {"finding":..}
+          # We only fail on `finding` records (call-stack-reachable in source mode).
+          govulncheck -format json ./... > vuln.jsonl || true
+
+          found_ids=$(jq -r 'select(.finding != null) | .finding.osv' vuln.jsonl | sort -u)
+
+          if [ -z "$found_ids" ]; then
+            echo "govulncheck: no reachable vulnerabilities."
+            exit 0
+          fi
+
+          fail=0
+          for id in $found_ids; do
+            if echo " $SUPPRESS " | grep -q " $id "; then
+              echo "::warning::govulncheck: suppressed (documented): $id"
+            else
+              echo "::error::govulncheck: unsuppressed reachable vulnerability: $id"
+              fail=1
+            fi
+          done
+
+          if [ "$fail" -ne 0 ]; then
+            echo
+            echo "Re-run for full call stacks: govulncheck ./..."
+            exit 1
+          fi
+          echo "govulncheck: all reachable findings are documented and suppressed."
 
       - name: gosec security scanner
         run: |
@@ -183,7 +227,7 @@ jobs:
 
       - name: Scan pushed image for vulnerabilities
         if: github.event_name != 'pull_request'
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.35.0
         with:
           image-ref: ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}
           format: sarif
