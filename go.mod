@@ -1,12 +1,12 @@
 module github.com/bkero/external-dns-docker
 
-go 1.25.8
+go 1.25.9
 
 require (
 	github.com/docker/docker v28.5.2+incompatible
 	github.com/miekg/dns v1.1.72
 	github.com/prometheus/client_golang v1.23.2
-	go.yaml.in/yaml/v2 v2.4.2
+	go.yaml.in/yaml/v2 v2.4.4
 )
 
 require (
